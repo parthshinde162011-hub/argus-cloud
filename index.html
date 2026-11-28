@@ -87,26 +87,89 @@
       {title:'Potholes Warn You',kicker:'06 / ROADWATCH',text:'ROADWATCH explores combining vibration and location concepts to discuss pothole awareness. No live road map or hazard report is available.',image:'https://images.unsplash.com/photo-1465447142348-e9952c393450?w=1200&q=80',alt:'Road infrastructure illustrating a simulated pothole awareness concept'},
       {title:'Built by Parth Shinde',kicker:'07 / ATL LAB',text:'A student concept by Parth Shinde, bringing highway safety ideas into one experience. Every capability shown remains a simulation only.',image:'https://images.unsplash.com/photo-1517048676732-d65bc937f952?w=1200&q=80',alt:'People collaborating on a technology concept'}
     ];
-    let currentSlide=0, slideTimer=null, rating=0, user=null, reviewOpened=false;
-    try{user=JSON.parse(localStorage.getItem('argusUser')||'null')}catch{user=null}
+    let currentSlide=0,slideTimer=null,rating=0,user=null,reviewOpened=false;
+    try{user=JSON.parse(localStorage.getItem('argusUser')||localStorage.getItem('argus_user')||'null')}catch{user=null}
     if(user){$('loginName').value=user.name||'';$('loginEmail').value=user.email||'';if(user.category)$('loginCategory').value=user.category}
     const slideImage=$('slideImage');
-    function openReview(){if(reviewOpened)return;reviewOpened=true;clearInterval(slideTimer);if(user){$('reviewName').value=user.name||'';$('reviewEmail').value=user.email||''} $('reviewModal').classList.add('visible');}
+    function openReview(){if(reviewOpened)return;reviewOpened=true;clearInterval(slideTimer);if(user){$('reviewName').value=user.name||'';$('reviewEmail').value=user.email||''}$('reviewModal').classList.add('visible')}
     function showSlide(index){currentSlide=(index+slides.length)%slides.length;const slide=slides[currentSlide];slideImage.src=slide.image;slideImage.alt=slide.alt;$('slideKicker').textContent=slide.kicker;$('slideTitle').textContent=slide.title;$('slideText').textContent=slide.text;$('slideCount').textContent=`SLIDE ${currentSlide+1} / 7`;$('slideDots').querySelectorAll('button').forEach((dot,i)=>dot.classList.toggle('active',i===currentSlide));$('projectGrid').querySelectorAll('.project-card').forEach((card,i)=>card.classList.toggle('active',i===currentSlide));if(currentSlide===slides.length-1)openReview()}
-    function restartSlides(){clearInterval(slideTimer);slideTimer=setInterval(()=>showSlide(currentSlide+1),5000)}
+    function restartSlides(){clearInterval(slideTimer);const seconds=window.argusCal?window.argusCal.slide:5;slideTimer=setInterval(()=>showSlide(currentSlide+1),seconds*1000)}
+    window.argusRestartSlides=restartSlides;
     slides.forEach((slide,index)=>{const dot=document.createElement('button');dot.className='dot';dot.type='button';dot.setAttribute('aria-label',`Show slide ${index+1}: ${slide.title}`);dot.onclick=()=>{showSlide(index);restartSlides()};$('slideDots').append(dot);const card=document.createElement('button');card.type='button';card.className='project-card';const image=document.createElement('img');image.src=slide.image;image.alt=slide.alt;image.loading='lazy';const cover=document.createElement('span');cover.className='card-shade';const content=document.createElement('span');content.className='project-card-content';const kicker=document.createElement('small');kicker.textContent=slide.kicker;const title=document.createElement('strong');title.textContent=slide.title;content.append(kicker,title);card.append(image,cover,content);card.onclick=()=>{showSlide(index);restartSlides();$('demo').scrollIntoView({behavior:'smooth'})};$('projectGrid').append(card)});
     showSlide(0);restartSlides();$('prevSlide').onclick=()=>{showSlide(currentSlide-1);restartSlides()};$('nextSlide').onclick=()=>{showSlide(currentSlide+1);restartSlides()};$('doneReview').onclick=openReview;$('closeReview').onclick=()=>{$('reviewModal').classList.remove('visible');reviewOpened=false};
     fetch('/api/data').then(response=>response.ok?response.json():null).then(data=>{if(!data)return;for(const key of ['heroTitle','heroDesc','roadwatchDesc','creatorName','creatorBio'])if(data[key])$(key).textContent=data[key]}).catch(()=>{});
-    $('loginForm').onsubmit=event=>{event.preventDefault();const name=$('loginName').value.trim(),email=$('loginEmail').value.trim().toLowerCase();if(!name||!email.includes('@')||!email.slice(email.indexOf('@')+1).includes('.')){$('loginError').textContent='Enter your name and a valid email address.';return}user={name,email,category:$('loginCategory').value};localStorage.setItem('argusUser',JSON.stringify(user));$('loginModal').classList.remove('visible');$('demo').scrollIntoView({behavior:'smooth'});$('chatPanel').classList.add('open');const greeting=`Hello ${name}, I am ARGUS AI. PROJECT ARGUS is Intelligent Highway Safety, a concept exploring incident awareness, location context, and thoughtful response. This is a simulation only; no real hardware or road services are connected.`;setTimeout(()=>{setResponse(greeting,true)},1000)};
+    $('loginForm').onsubmit=event=>{event.preventDefault();const name=$('loginName').value.trim(),email=$('loginEmail').value.trim().toLowerCase();if(!name||!email.includes('@')||!email.slice(email.indexOf('@')+1).includes('.')){$('loginError').textContent='Enter your name and a valid email address.';return}user={name,email,category:$('loginCategory').value};localStorage.setItem('argusUser',JSON.stringify(user));localStorage.setItem('argus_user',JSON.stringify(user));$('loginModal').classList.remove('visible');$('demo').scrollIntoView({behavior:'smooth'});$('chatPanel').classList.add('open');const greeting=`Hello ${name}, I am ARGUS AI. PROJECT ARGUS is an intelligent highway safety concept exploring incident awareness, location context, and thoughtful response. This is a simulation only; no real hardware or road services are connected.`;setTimeout(()=>setResponse(greeting,true),1000)};
     $('skipLogin').onclick=()=>{$('loginModal').classList.remove('visible');$('demo').scrollIntoView({behavior:'smooth'})};$('chatLauncher').onclick=()=>$('chatPanel').classList.toggle('open');$('openAssistant').onclick=()=>$('chatPanel').classList.add('open');$('closeChat').onclick=()=>$('chatPanel').classList.remove('open');
     const answers=[[/argus/i,'PROJECT ARGUS is an intelligent-highway safety concept exploring incident awareness, location context, and thoughtful response. This website is a simulation only; no live systems are connected.'],[/crash|incident/i,'The crash scenario is an interface illustration. This demo does not detect crashes, send alerts, or contact emergency services. SIMULATION ONLY.'],[/roadwatch|pothole|hazard/i,'ROADWATCH is a pothole-awareness concept exploring vibration readings and GPS context. It is not a live road map and does not report real hazards.'],[/hardware|sensor|esp32|gps|mpu|rfid/i,'The concept references MPU6050, SW-420, ESP32-S3, NEO-6M GPS, and RFID RC522 components. This website is not connected to physical hardware. SIMULATION ONLY.'],[/toll|atl/i,'ATL imagines an automated toll-lane experience. No vehicle identification, payment, or toll collection takes place here. SIMULATION ONLY.'],[/ambulance|emergency/i,'The ambulance scene is a response-coordination concept. It does not notify an ambulance or contact emergency services. SIMULATION ONLY.'],[/creator|parth|built/i,'PROJECT ARGUS is a concept by Parth Shinde at ATL Lab, exploring ideas for more considered highway safety. SIMULATION ONLY.'],[/problem|purpose|why/i,'The project explores how road incident awareness and location context might be communicated more clearly. The concepts are not validated live capabilities. SIMULATION ONLY.']];
-    function setResponse(text,voice=false){$('aiOutput').value=text;$('chatMessages').textContent=text;if(voice)speak(text)}function speak(text=$('aiOutput').value){if('speechSynthesis'in window){window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(text);utterance.rate=1;window.speechSynthesis.speak(utterance)}}$('speakButton').onclick=()=>speak();
-    function ask(question){const match=answers.find(([pattern])=>pattern.test(question));const reply=match?match[1]:'I can explain ARGUS, crash awareness, ROADWATCH, hardware, tolls, ambulance concepts, the creator, or the project problem. Ask me a question. SIMULATION ONLY.';setResponse(reply,true);if(/i am done|i'm done|done|review/i.test(question))openReview()}
+    function setResponse(text,voice=false){$('aiOutput').value=text;$('chatMessages').textContent=text;if(voice)speakText(text)}
+    function ask(question){if(/i am done|i'm done|done|review/i.test(question)){openReview();return}const match=answers.find(([pattern])=>pattern.test(question));const reply=match?match[1]:'I can explain ARGUS, crash awareness, ROADWATCH, hardware, tolls, ambulance concepts, the creator, or the project problem. Ask me a question. SIMULATION ONLY.';setResponse(reply,true)}
+    $('speakButton').onclick=()=>speakText($('aiOutput').value);
     $('chatForm').onsubmit=event=>{event.preventDefault();if($('chatInput').value.trim())ask($('chatInput').value.trim());$('chatInput').value=''};document.querySelectorAll('.chip').forEach(chip=>chip.onclick=()=>ask(chip.textContent));
     $('starRow').onclick=event=>{const star=event.target.closest('.star');if(!star)return;rating=Number(star.dataset.rating);$('starRow').querySelectorAll('.star').forEach(item=>{item.classList.toggle('selected',Number(item.dataset.rating)<=rating);item.setAttribute('aria-checked',String(Number(item.dataset.rating)===rating))})};
     function confetti(){for(let i=0;i<80;i++){const piece=document.createElement('i');piece.className='confetti-piece';piece.style.left=Math.random()*100+'vw';piece.style.animationDelay=Math.random()*.8+'s';piece.style.setProperty('--spin',`${Math.random()*800-400}deg`);piece.dataset.palette=['crimson','pearl','midnight'][i%3];document.body.append(piece);setTimeout(()=>piece.remove(),3600)}}
     $('reviewForm').onsubmit=async event=>{event.preventDefault();if(!rating){alert('Please select a star rating before submitting.');return}const name=$('reviewName').value.trim(),email=$('reviewEmail').value.trim().toLowerCase(),message=$('reviewMessage').value.trim();const reviewed=JSON.parse(localStorage.getItem('argusReviewedEmails')||'[]');if(reviewed.includes(email)){alert('You already reviewed');return}if(!name||!email.includes('@')||!email.slice(email.indexOf('@')+1).includes('.')){alert('Please enter your name and a valid email address.');return}const coupon='ARGUS-'+Math.random().toString(36).slice(2,6).toUpperCase()+'-123';const entry={name,email,rating,message,coupon};try{const response=await fetch('/api/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(entry)});if(response.status===400){const result=await response.json();if(/already reviewed/i.test(result.error||'')){alert('You already reviewed');return}if(result.error){alert(result.error);return}}if(!response.ok)throw new Error('Review could not be saved to the server. Please try again.')}catch(error){$('reviewError').textContent=error.message;return}localStorage.setItem('argusReviewedEmails',JSON.stringify([...reviewed,email]));localStorage.setItem('argusFeedback:'+email,JSON.stringify(entry));$('reviewModal').classList.remove('visible');$('couponCode').textContent=coupon;$('couponModal').classList.add('visible');confetti()};$('closeCoupon').onclick=()=>$('couponModal').classList.remove('visible');
   })();
+  </script>
+
+  <button onclick="openCal()" style="position:fixed;left:18px;bottom:18px;background:#F8F6F0;color:#070B18;border:none;padding:12px 18px;border-radius:100px;font-weight:800;cursor:pointer;z-index:90;box-shadow:0 10px 30px rgba(0,0,0,.4)">⚙️ Voice Calibration</button>
+  <div id="calModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:200;align-items:center;justify-content:center;padding:16px">
+    <div style="background:#F8F6F0;color:#0F172A;border-radius:20px;padding:24px;width:100%;max-width:480px;max-height:calc(100vh - 32px);overflow:auto">
+      <h2 style="margin:0">🎙️ AI Voice Calibration</h2>
+      <p style="color:#64748B;font-size:13px">Tune AI voice so it sounds human, not robotic.</p>
+      <label style="font-size:12px;font-weight:800;color:#64748B" for="calVoice">1. CHOOSE VOICE (Best First)</label>
+      <select id="calVoice" style="width:100%;padding:12px;border-radius:12px;border:1px solid #CBD5E1"></select>
+      <p style="font-size:11px;color:#94A3B8">Preferred order where available: Google US English, Aria, Google UK English, Veena (Indian).</p>
+      <label style="font-size:12px;font-weight:800;color:#64748B" for="calRate">2. SPEED - <span id="rateVal">0.85x (Human)</span></label>
+      <input type="range" id="calRate" min="0.7" max="1.2" step="0.05" value="0.85" style="width:100%">
+      <label style="font-size:12px;font-weight:800;color:#64748B" for="calPitch">3. PITCH - <span id="pitchVal">1.0 (Natural)</span></label>
+      <input type="range" id="calPitch" min="0.8" max="1.2" step="0.05" value="1.0" style="width:100%">
+      <label style="font-size:12px;font-weight:800;color:#64748B" for="calVolume">4. VOLUME - <span id="volVal">100%</span></label>
+      <input type="range" id="calVolume" min="0" max="1" step="0.1" value="1" style="width:100%">
+      <label style="font-size:12px;font-weight:800;color:#64748B" for="calSlide">5. SLIDESHOW SPEED - <span id="slideVal">5s per slide</span></label>
+      <input type="range" id="calSlide" min="2" max="10" step="1" value="5" style="width:100%">
+      <button onclick="testVoice()" style="width:100%;background:#E11D48;color:#fff;border:none;padding:13px;border-radius:100px;font-weight:800;margin-top:14px;cursor:pointer">🔊 TEST VOICE</button>
+      <button onclick="saveCal()" style="width:100%;background:#070B18;color:#fff;border:none;padding:13px;border-radius:100px;font-weight:800;margin-top:8px;cursor:pointer">✅ SAVE &amp; CLOSE</button>
+      <button onclick="closeCal()" style="width:100%;background:none;border:none;color:#64748B;padding:10px;cursor:pointer">Cancel</button>
+    </div>
+  </div>
+  <script>
+    const calibrationDefaults={rate:0.85,pitch:1.0,vol:1,slide:5,voice:''};
+    let cal;
+    try{cal=Object.assign({},calibrationDefaults,JSON.parse(localStorage.getItem('argus_cal')||'{}'))}catch{cal={...calibrationDefaults}}
+    let allVoices=[];
+    function loadVoices(){
+      if(!('speechSynthesis' in window))return;
+      allVoices=window.speechSynthesis.getVoices().filter(voice=>voice.lang&&voice.lang.toLowerCase().startsWith('en'));
+      const select=document.getElementById('calVoice');if(!select)return;
+      const score=voice=>voice.name.includes('Google US')?0:voice.name.includes('Aria')?1:voice.name.includes('Google UK')?2:voice.name.includes('Veena')?3:4;
+      const sorted=[...allVoices].sort((a,b)=>score(a)-score(b));select.replaceChildren();
+      sorted.forEach(voice=>{const option=document.createElement('option');option.value=voice.name;option.textContent=`${voice.name} (${voice.lang})`;option.selected=voice.name===cal.voice;select.append(option)});
+      if(cal.voice&&!sorted.some(voice=>voice.name===cal.voice))cal.voice='';
+      if(!cal.voice&&sorted[0]){cal.voice=sorted[0].name;select.value=cal.voice}
+    }
+    if('speechSynthesis' in window){window.speechSynthesis.onvoiceschanged=loadVoices;setTimeout(loadVoices,500)}
+    function openCal(){const modal=document.getElementById('calModal');modal.style.display='flex';document.getElementById('calRate').value=cal.rate;document.getElementById('calPitch').value=cal.pitch;document.getElementById('calVolume').value=cal.vol;document.getElementById('calSlide').value=cal.slide;document.getElementById('rateVal').textContent=Number(cal.rate).toFixed(2)+'x';document.getElementById('pitchVal').textContent=Number(cal.pitch).toFixed(2);document.getElementById('volVal').textContent=Math.round(cal.vol*100)+'%';document.getElementById('slideVal').textContent=cal.slide+'s per slide';loadVoices()}
+    function closeCal(){document.getElementById('calModal').style.display='none'}
+    function saveCal(){cal.rate=parseFloat(document.getElementById('calRate').value);cal.pitch=parseFloat(document.getElementById('calPitch').value);cal.vol=parseFloat(document.getElementById('calVolume').value);cal.slide=parseInt(document.getElementById('calSlide').value,10);cal.voice=document.getElementById('calVoice').value;localStorage.setItem('argus_cal',JSON.stringify(cal));closeCal();if(window.argusRestartSlides)window.argusRestartSlides();testVoice()}
+    function speakText(text){
+      if(!('speechSynthesis' in window)||!text)return;
+      window.speechSynthesis.cancel();
+      const parts=text.split(/(?<=[.!?])\s+/).filter(Boolean);let index=0;
+      function next(){
+        if(index>=parts.length)return;
+        const utterance=new SpeechSynthesisUtterance(parts[index]);
+        const voice=allVoices.find(item=>item.name===cal.voice);if(voice)utterance.voice=voice;
+        utterance.rate=Number(cal.rate)||0.85;utterance.pitch=Number(cal.pitch)||1;utterance.volume=Math.max(0,Math.min(1,Number(cal.vol)));utterance.lang=voice?.lang||'en-IN';
+        utterance.onend=()=>{index++;if(index<parts.length)setTimeout(next,400)};
+        utterance.onerror=()=>{index++;if(index<parts.length)setTimeout(next,400)};
+        window.speechSynthesis.speak(utterance)
+      }
+      next()
+    }
+    function testVoice(){speakText('Hello. I am ARGUS AI. I will explain the PROJECT ARGUS highway safety concept clearly and slowly. Crash awareness, location sharing, ambulance response, and automated tolls are ideas shown here as simulations only. No live sensors, GPS, emergency alerts, or toll payments are connected.')}
+    function aiSpeak(){let savedUser={};try{savedUser=JSON.parse(localStorage.getItem('argus_user')||localStorage.getItem('argusUser')||'{}')}catch{}const name=savedUser.name||'friend';speakText(`Hello ${name}. Welcome to PROJECT ARGUS. This is an intelligent highway safety concept. Crash awareness, GPS location context, ambulance coordination, toll concepts, and ROADWATCH pothole awareness are simulations only. No real hardware or road services are connected.`)}
+    window.openCal=openCal;window.closeCal=closeCal;window.saveCal=saveCal;window.testVoice=testVoice;window.speakText=speakText;window.aiSpeak=aiSpeak;
+    document.addEventListener('input',event=>{const target=event.target;if(target.id==='calRate')document.getElementById('rateVal').textContent=target.value+'x';if(target.id==='calPitch')document.getElementById('pitchVal').textContent=target.value;if(target.id==='calVolume')document.getElementById('volVal').textContent=Math.round(target.value*100)+'%';if(target.id==='calSlide')document.getElementById('slideVal').textContent=target.value+'s per slide'});
   </script>
 </body>
 </html>
