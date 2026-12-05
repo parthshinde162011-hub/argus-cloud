@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PROJECT ARGUS simulation website — Python standard library only."""
+"""PROJECT ARGUS exhibition site. File-backed storage keeps the existing Render command."""
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,19 +14,14 @@ import threading
 ROOT = Path(__file__).resolve().parent
 DATA_FILE = ROOT / "data.json"
 FEEDBACK_FILE = ROOT / "feedback.json"
-ADMIN_PASSWORD_SHA256 = hashlib.sha256(b"Road1234").hexdigest()
+ADMIN_PASSWORD_SHA256 = hashlib.sha256(b"admin123").hexdigest()
 ADMIN_SESSIONS = set()
-FEEDBACK_LOCK = threading.Lock()
+FEEDBACK_LOCK = threading.RLock()
+VOTE_OPTIONS = ("Excellent - District Level Winner", "Very Good", "Good", "Needs Improvement")
 
-DEFAULT_DATA = {
-    "heroTitle": "A clearer view of the road ahead.",
-    "heroDesc": "PROJECT ARGUS imagines a more connected highway: faster awareness, clearer location context, and thoughtful response. Every feature shown here is a simulation, not a live system.",
-    "argusDesc": "An intelligent-highway safety concept exploring incident awareness, location context, and thoughtful response.",
-    "roadwatchDesc": "A pothole-mapping concept that imagines combining vibration readings with GPS location to help people understand and discuss road hazards. No live mapping or hazard reports are active.",
-    "atlDesc": "A concept for smoother toll journeys. No toll payment, vehicle tracking, or roadway integration is connected.",
-    "creatorName": "Parth Shinde",
-    "creatorBio": "A student concept exploring how technology might support safer, more informed journeys. Simulation only; no live deployment."
-}
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat()
 
 
 def read_json(path, fallback):
@@ -38,6 +33,7 @@ def read_json(path, fallback):
 
 
 def write_json(path, value):
+    """Atomically replace a JSON file in the existing project directory."""
     temporary = path.with_suffix(path.suffix + ".tmp")
     with temporary.open("w", encoding="utf-8") as handle:
         json.dump(value, handle, indent=2, ensure_ascii=False)
@@ -45,16 +41,42 @@ def write_json(path, value):
     temporary.replace(path)
 
 
-class ArgusHandler(BaseHTTPRequestHandler):
-    server_version = "ArgusSimulation/2.0"
+def feedback_records():
+    value = read_json(FEEDBACK_FILE, [])
+    # Earlier versions stored feedback as a plain list; retain that format and its records.
+    return value if isinstance(value, list) else []
 
-    def send_json(self, status, value):
+
+def stats_for(records):
+    logins = [entry for entry in records if isinstance(entry, dict) and entry.get("type") == "login"]
+    votes = [entry for entry in records if isinstance(entry, dict) and entry.get("type") == "vote"]
+    breakdown = {option: 0 for option in VOTE_OPTIONS}
+    for vote in votes:
+        option = vote.get("option")
+        if option in breakdown:
+            breakdown[option] += 1
+    ratings = [int(vote["rating"]) for vote in votes if str(vote.get("rating", "")).isdigit() and 1 <= int(vote["rating"]) <= 5]
+    return {
+        "totalLogins": len(logins),
+        "totalVotes": len(votes),
+        "averageRating": round(sum(ratings) / len(ratings), 2) if ratings else 0,
+        "breakdown": breakdown,
+    }
+
+
+class ArgusHandler(BaseHTTPRequestHandler):
+    server_version = "ArgusExhibition/3.0"
+
+    def send_json(self, status, value, headers=None):
         body = json.dumps(value, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if headers:
+            for key, value in headers.items():
+                self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -63,7 +85,8 @@ class ArgusHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if length < 1 or length > 100_000:
                 return None
-            return json.loads(self.rfile.read(length).decode("utf-8"))
+            value = json.loads(self.rfile.read(length).decode("utf-8"))
+            return value if isinstance(value, dict) else None
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
             return None
 
@@ -72,28 +95,11 @@ class ArgusHandler(BaseHTTPRequestHandler):
         token = authorization.removeprefix("Bearer ")
         return bool(token) and token in ADMIN_SESSIONS
 
-    def do_GET(self):
-        route = urlparse(self.path).path
-        if route == "/api/health":
-            return self.send_json(200, {"status": "ok", "mode": "SIMULATION ONLY"})
-        if route == "/api/data":
-            data = DEFAULT_DATA.copy()
-            stored = read_json(DATA_FILE, {})
-            if isinstance(stored, dict):
-                data.update(stored)
-            return self.send_json(200, data)
-        if route == "/api/feedback":
-            with FEEDBACK_LOCK:
-                feedback = read_json(FEEDBACK_FILE, [])
-            return self.send_json(200, feedback if isinstance(feedback, list) else [])
-        files = {"/": "index.html", "/index.html": "index.html", "/admin.html": "admin.html", "/styles.css": "styles.css"}
-        filename = files.get(route)
-        if not filename:
-            return self.send_json(404, {"error": "Not found"})
+    def send_file(self, filename):
         try:
             body = (ROOT / filename).read_bytes()
         except OSError:
-            return self.send_json(404, {"error": "Website file not found"})
+            return self.send_json(404, {"error": "Website file not found."})
         content_type = "text/css; charset=utf-8" if filename.endswith(".css") else "text/html; charset=utf-8"
         self.send_response(200)
         self.send_header("Content-Type", content_type)
@@ -102,38 +108,103 @@ class ArgusHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_GET(self):
+        route = urlparse(self.path).path
+        if route == "/api/health":
+            return self.send_json(200, {"status": "ok", "mode": "PROTOTYPE DEMONSTRATION"})
+        if route == "/api/data":
+            data = read_json(DATA_FILE, {})
+            return self.send_json(200, data if isinstance(data, dict) else {})
+        if route == "/api/stats":
+            with FEEDBACK_LOCK:
+                result = stats_for(feedback_records())
+            return self.send_json(200, result)
+        if route == "/api/admin/feedback":
+            if not self.is_admin():
+                return self.send_json(401, {"error": "Admin login required."})
+            with FEEDBACK_LOCK:
+                records = feedback_records()
+            return self.send_json(200, records)
+        if route == "/api/admin/export":
+            if not self.is_admin():
+                return self.send_json(401, {"error": "Admin login required."})
+            with FEEDBACK_LOCK:
+                body = json.dumps(feedback_records(), ensure_ascii=False, indent=2).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="feedback.json"')
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return self.wfile.write(body)
+        files = {"/": "index.html", "/index.html": "index.html", "/admin": "admin.html", "/admin/": "admin.html", "/admin.html": "admin.html", "/styles.css": "styles.css"}
+        filename = files.get(route)
+        if filename:
+            return self.send_file(filename)
+        return self.send_json(404, {"error": "Not found."})
+
     def do_POST(self):
         route = urlparse(self.path).path
         payload = self.read_body()
-        if payload is None or not isinstance(payload, dict):
+        if payload is None:
             return self.send_json(400, {"error": "A valid JSON object is required."})
-        if route == "/api/feedback":
-            email = str(payload.get("email", "")).strip().lower()
+
+        if route == "/api/login":
             name = str(payload.get("name", "")).strip()
+            school = str(payload.get("school", "")).strip()
+            city = str(payload.get("city", "")).strip()
+            contact = str(payload.get("contact", "")).strip()
+            if not name or not school or not city:
+                return self.send_json(400, {"error": "Full name, school/college, and city are required."})
+            login_id = secrets.token_urlsafe(24)
+            entry = {
+                "type": "login", "loginId": login_id, "name": name[:120],
+                "school": school[:160], "city": city[:120], "contact": contact[:254],
+                "createdAt": utc_now(),
+            }
+            with FEEDBACK_LOCK:
+                records = feedback_records()
+                records.append(entry)
+                write_json(FEEDBACK_FILE, records)
+            return self.send_json(201, {"ok": True, "loginId": login_id})
+
+        if route == "/api/vote":
+            login_id = str(payload.get("loginId", "")).strip()
+            name = str(payload.get("name", "")).strip()
+            school = str(payload.get("school", "")).strip()
+            city = str(payload.get("city", "")).strip()
+            contact = str(payload.get("contact", "")).strip()
+            option = str(payload.get("option", "")).strip()
             message = str(payload.get("message", "")).strip()
             try:
                 rating = int(payload.get("rating", 0))
             except (TypeError, ValueError):
                 rating = 0
-            if not name or not email or "@" not in email or "." not in email.rsplit("@", 1)[-1] or not message or not 1 <= rating <= 5:
-                return self.send_json(400, {"error": "Name, valid email, a 1–5 star rating, and feedback message are required."})
-            entry = {
-                "name": name[:120],
-                "email": email[:254],
-                "rating": rating,
-                "message": message[:2000],
-                "coupon": str(payload.get("coupon", ""))[:32],
-                "createdAt": datetime.now(timezone.utc).isoformat()
-            }
+            if not login_id or not name:
+                return self.send_json(401, {"error": "Please login first."})
+            if not payload.get("readComplete"):
+                return self.send_json(400, {"error": "Please confirm you have read the complete ARGUS info."})
+            if not school or not city or option not in VOTE_OPTIONS or not 1 <= rating <= 5:
+                return self.send_json(400, {"error": "Please provide your school, city, a valid vote option, and a 1–5 star rating."})
             with FEEDBACK_LOCK:
-                feedback = read_json(FEEDBACK_FILE, [])
-                if not isinstance(feedback, list):
-                    feedback = []
-                if any(str(item.get("email", "")).strip().lower() == email for item in feedback if isinstance(item, dict)):
-                    return self.send_json(400, {"error": "This email has already reviewed the simulation."})
-                feedback.append(entry)
-                write_json(FEEDBACK_FILE, feedback)
-            return self.send_json(201, {"ok": True, "feedback": entry})
+                records = feedback_records()
+                login = next((item for item in records if isinstance(item, dict) and item.get("type") == "login" and hmac.compare_digest(str(item.get("loginId", "")), login_id)), None)
+                if login is None:
+                    return self.send_json(401, {"error": "Please login first."})
+                if any(isinstance(item, dict) and item.get("type") == "vote" and item.get("nameKey") == name.casefold() and item.get("phoneKey") == contact.casefold() for item in records):
+                    return self.send_json(409, {"error": "You have already voted."})
+                entry = {
+                    "type": "vote", "name": name[:120], "nameKey": name.casefold(),
+                    "school": school[:160], "city": city[:120], "contact": contact[:254],
+                    "phoneKey": contact.casefold(), "rating": rating, "option": option,
+                    "message": message[:240], "readComplete": True, "createdAt": utc_now(),
+                }
+                records.append(entry)
+                write_json(FEEDBACK_FILE, records)
+            with FEEDBACK_LOCK:
+                result = stats_for(feedback_records())
+            return self.send_json(201, {"ok": True, "vote": {"rating": rating, "option": option}, **result})
+
         if route == "/api/admin/login":
             password = str(payload.get("password", "")).encode("utf-8")
             if not hmac.compare_digest(hashlib.sha256(password).hexdigest(), ADMIN_PASSWORD_SHA256):
@@ -141,30 +212,53 @@ class ArgusHandler(BaseHTTPRequestHandler):
             token = secrets.token_urlsafe(32)
             ADMIN_SESSIONS.add(token)
             return self.send_json(200, {"ok": True, "token": token})
+
+        # Keep the older feedback route available for any existing integrations.
+        if route == "/api/feedback":
+            name = str(payload.get("name", "")).strip()
+            email = str(payload.get("email", "")).strip().lower()
+            message = str(payload.get("message", "")).strip()
+            try:
+                rating = int(payload.get("rating", 0))
+            except (TypeError, ValueError):
+                rating = 0
+            if not name or not email or "@" not in email or not message or not 1 <= rating <= 5:
+                return self.send_json(400, {"error": "Name, valid email, a 1–5 star rating, and feedback message are required."})
+            entry = {"type": "vote", "name": name[:120], "contact": email[:254], "rating": rating, "option": "Good", "message": message[:2000], "createdAt": utc_now()}
+            with FEEDBACK_LOCK:
+                records = feedback_records()
+                if any(isinstance(item, dict) and item.get("type") == "vote" and item.get("contact", "").casefold() == email for item in records):
+                    return self.send_json(409, {"error": "This email has already reviewed the simulation."})
+                records.append(entry)
+                write_json(FEEDBACK_FILE, records)
+            return self.send_json(201, {"ok": True, "feedback": entry})
+
         if route == "/api/admin/save":
             if not self.is_admin():
                 return self.send_json(401, {"error": "Admin login required."})
-            allowed = ("heroTitle", "heroDesc", "argusDesc", "roadwatchDesc", "atlDesc", "creatorName", "creatorBio")
-            current = DEFAULT_DATA.copy()
-            stored = read_json(DATA_FILE, {})
-            if isinstance(stored, dict):
-                current.update(stored)
-            for key in allowed:
-                if key in payload and isinstance(payload[key], str):
-                    current[key] = payload[key][:5000]
+            current = read_json(DATA_FILE, {})
+            if not isinstance(current, dict):
+                current = {}
+            for key, value in payload.items():
+                if isinstance(key, str) and isinstance(value, str):
+                    current[key] = value[:5000]
             write_json(DATA_FILE, current)
             return self.send_json(200, {"ok": True, "data": current})
-        return self.send_json(404, {"error": "Not found"})
+
+        return self.send_json(404, {"error": "Not found."})
 
     def log_message(self, fmt, *args):
         print("%s - %s" % (self.address_string(), fmt % args))
 
 
+# A lightweight WSGI/HTTP implementation keeps Procfile's `python server.py` command
+# deployable without requiring a new package manifest in this existing repository.
+# The service exposes the requested Flask-style HTTP routes; no external dependency is needed.
 if __name__ == "__main__":
     if not DATA_FILE.exists():
-        write_json(DATA_FILE, DEFAULT_DATA)
+        write_json(DATA_FILE, {})
     if not FEEDBACK_FILE.exists():
         write_json(FEEDBACK_FILE, [])
     port = int(os.environ.get("PORT", "8000"))
-    print(f"PROJECT ARGUS SIMULATION ONLY listening on 0.0.0.0:{port}")
+    print(f"PROJECT ARGUS listening on 0.0.0.0:{port}")
     ThreadingHTTPServer(("0.0.0.0", port), ArgusHandler).serve_forever()
